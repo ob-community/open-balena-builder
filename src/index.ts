@@ -256,9 +256,17 @@ async function createHttpServer(listenPort: number) {
       workdir = `/tmp/${uuid}`;
       fs.mkdirSync(workdir);
 
-      // Extract tar stream to workdir
-      req.pipe(tar.x({ cwd: workdir }));
-      await once(req, 'end');
+      // Extract tar stream to workdir. Surface extraction errors to the
+      // client instead of crashing the process: without an 'error'
+      // listener on the unpack stream, a malformed archive emits an
+      // unhandled 'error' event that terminates the node process.
+      await new Promise<void>((resolve, reject) => {
+        const extract = tar.x({ cwd: workdir });
+        req.pipe(extract);
+        req.on('error', reject);
+        extract.on('error', reject);
+        extract.on('end', resolve);
+      });
 
       // Authenticate with openbalena
       await exec(['/usr/local/balena-cli/balena/bin/balena', 'login', '-t', token], workdir);
